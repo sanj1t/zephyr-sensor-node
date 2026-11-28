@@ -1,5 +1,5 @@
 # zephyr-sensor-node ![CI](https://github.com/sanj1t/zephyr-sensor-node/actions/workflows/ci.yaml/badge.svg)
-A Zephyr RTOS application for `native_sim` that demonstrates a modular embedded software architecture: periodic sensor sampling, inter-thread communication, mutex-protected shared state, runtime fault injection, and a Zephyr shell command interface. It includes a ztest unit-test suite run with Twister.
+A Zephyr RTOS application for `native_sim` that demonstrates a modular embedded software architecture: periodic sensor sampling, inter-thread communication, mutex-protected shared state, runtime fault injection, task watchdog supervision, and a Zephyr shell command interface. It includes ztest unit-test suites run with Twister, and a GitHub Actions workflow that builds and tests every push.
 
 ## Overview
 
@@ -7,9 +7,9 @@ The application implements a small sensor pipeline:
 
 - A periodic timer triggers sensor sampling.
 - A delayable work item produces a sensor sample.
-- The sample is placed into a message queue.
-- A semaphore signals the consumer that new data is available.
-- The main thread consumes the sample and updates shared state.
+- The sample is placed into a message queue and a semaphore is given.
+- The main thread waits on the semaphore, consumes the sample, and updates shared state.
+- Both the producer and the consumer are supervised by the Zephyr task watchdog.
 - A Zephyr shell provides runtime commands for status, statistics, and fault injection.
 
 The project is built to show common Zephyr RTOS patterns in a small, readable codebase.
@@ -26,33 +26,43 @@ The project is built to show common Zephyr RTOS patterns in a small, readable co
           +------------> k_msgq -------+
           |                            |
           +------------> semaphore ----+
-                                       |
-                            +----------+----------+
-                            |     Shared State    |
-                            |   (app_state.c)     |
-                            +----------+----------+
-                                       ^
-                                       |
-                            +----------+----------+
-                            |     Zephyr Shell    |
-                            |   (command_module)  |
-                            +---------------------+
+          |                            |
+          | feed                  feed |
+          v                            v
++--------------------------------------------------+
+|       Task Watchdog (watchdog_module.c)          |
++------------------------+-------------------------+
+                         | expiry -> work item
+                         v
+              +----------+----------+
+              |     Shared State    |
+              |   (app_state.c)     |
+              +----------+----------+
+                         ^
+                         |
+              +----------+----------+
+              |     Zephyr Shell    |
+              |   (command_module)  |
+              +---------------------+
 ```
 
-Sample generation is kept in a separate pure module, `sensor_logic.c`. It has no kernel dependencies, so it can be unit tested in isolation. `sensor_module.c` handles the timer, work item, and queue, and calls into `sensor_logic.c` to produce each value.
+Sample generation lives in a separate pure module, `sensor_logic.c`, which has no kernel dependencies and is unit tested in isolation. `sensor_module.c` owns the timer, work item, queue, and semaphore, and calls into `sensor_logic.c` for each value.
+
+The watchdog expiry callback only submits a work item. The work handler records the expiry in shared state, so the callback never takes a mutex.
 
 ## Features
 
 - Timer-driven periodic sampling every 1000 ms.
 - Producer/consumer pipeline using `k_msgq` and a semaphore.
 - Shared application state protected by a mutex.
-- Three injectable fault types: `range`, `stuck`, and `noisy`.
+- Task watchdog supervision of the producer and consumer, with expiry recording and automatic recovery detection.
+- Four injectable fault types: `range`, `stuck`, `noisy`, and `stall`.
 - Fault duration tracking and warning-level logging while a fault is active.
 - Queue drop counting.
 - Zephyr shell command interface under a single `app` root command.
-- Unit tests for the sensor value logic using ztest and Twister.
+- Unit tests for the sensor logic and the shared state module using ztest and Twister.
+- GitHub Actions CI that builds the app and runs the Twister suites on every push.
 - Runs on `native_sim` with no hardware required.
-- GitHub Actions CI that builds the app and runs the Twister suite on every push.
 
 ## Fault types
 
@@ -62,16 +72,36 @@ Sample generation is kept in a separate pure module, `sensor_logic.c`. It has no
 | Range | `app fault_range` | Out-of-range value (`999`) |
 | Stuck | `app fault_stuck` | Value stops changing |
 | Noisy | `app fault_noisy` | Value varies with the sample sequence number |
+| Stall | `app fault_stall` | Producer stops sampling and stops feeding its watchdog channel, so the task watchdog expires |
+
+## Task watchdog
+
+The producer and the consumer each have a task watchdog channel with a 3000 ms timeout. The producer feeds its channel after each sampling cycle. The consumer feeds its channel every loop iteration, at most 1000 ms apart.
+
+When a channel expires, the application records the expiry, logs an error, and keeps running. This keeps the detect-and-recover flow visible in the simulator. On a real device the expiry callback would normally trigger a reset or a safe state. When the producer resumes sampling, the tripped flag clears and the expiry count is kept.
+
+To see it:
+
+```text
+app fault_stall      # producer stops; expiry is logged after about 3 s
+app status           # watchdog: TRIPPED
+app fault_off        # producer resumes; the tripped flag clears
+app status           # watchdog: ok
+app stats            # watchdog_expiries: 1
+```
+
+`native_sim` uses simulated time, so this demonstrates the logic and the API usage, not the timing of a real watchdog peripheral.
 
 ## Shell commands
 
 | Command | Description |
 |---|---|
-| `app status` | Current health and state: latest value, fault mode and type, last activity timestamps, queue health |
-| `app stats` | Cumulative counters: samples produced and processed, queue drops, heartbeat count, fault duration |
+| `app status` | Current health and state: latest value, fault mode and type, watchdog state, last activity timestamps, queue health |
+| `app stats` | Cumulative counters: samples produced and processed, queue drops, heartbeat count, watchdog expiries, fault duration |
 | `app fault_range` | Enable the range fault |
 | `app fault_stuck` | Enable the stuck fault |
 | `app fault_noisy` | Enable the noisy fault |
+| `app fault_stall` | Stall the producer to trip the task watchdog |
 | `app fault_off` | Clear all faults and resume normal operation |
 
 Example:
@@ -83,6 +113,7 @@ STATUS
   fault_mode: disabled
   fault_type: none
   fault_active: no
+  watchdog: ok
   last_sensor_seen_ms: 12345
   last_processing_seen_ms: 12345
   queue_health: healthy
@@ -92,13 +123,16 @@ STATS
   samples_produced: 42
   samples_processed: 42
   queue_drops: 0
-  heartbeat_count: 42
+  heartbeat_count: 43
+  watchdog_expiries: 0
   fault_duration_ms: 0
 ```
 
+`heartbeat_count` counts consumer loop iterations, so it can run slightly ahead of `samples_processed`.
+
 ## Build and run
 
-Prerequisites: a working Zephyr workspace (this project was developed against a Zephyr development build, `v4.4.0-7914-g7608f5eb4565`) and the Zephyr SDK or a host toolchain capable of building `native_sim`.
+Prerequisites: a working Zephyr workspace (this project was developed against a Zephyr development build, `v4.4.0-7914-g7608f5eb4565`) and a host toolchain capable of building `native_sim`.
 
 ```bash
 source ~/zephyrproject/.venv/bin/activate
@@ -116,11 +150,14 @@ screen /dev/pts/1
 
 Press Enter to get the shell prompt, then run `help` or any `app` command. To exit `screen`, press `Ctrl+A`, then `k`, then `y`.
 
-CI builds against the Zephyr revision pinned in `west.yml`. To update it, change the `revision` field and confirm CI passes.
-
 ## Testing
 
-Unit tests live in `tests/` and cover the sensor value generation logic: the normal 20–30 cycle and wrap-around, plus the range, stuck, and noisy fault behaviors.
+Unit tests live in `tests/` and run with Twister:
+
+| Suite | Covers |
+|---|---|
+| `app.sensor_logic` | Normal 20–30 cycle and wrap-around, range, stuck, noisy, and stall behavior, and the produce/skip decision |
+| `app.app_state` | Initialization, counters, fault mode set and clear, watchdog expiry recording and recovery, timestamps, and snapshot copy semantics |
 
 ```bash
 source ~/zephyrproject/.venv/bin/activate
@@ -129,12 +166,21 @@ cd ~/zephyr-sensor-node
 west twister -T tests -p native_sim -v
 ```
 
-Twister writes its results to `twister-out/`, which is git-ignored.
+Twister writes its results to `twister-out/`, which is git-ignored. The shared state tests check logic and snapshot behavior from a single thread. They do not stress the mutex under contention.
+
+## Continuous integration
+
+The workflow in `.github/workflows/ci.yaml` runs on every push and pull request. It sets up a Zephyr workspace from `west.yml`, builds the application for `native_sim`, and runs the Twister suites.
+
+CI builds against the Zephyr revision pinned in `west.yml`. To update it, change the `revision` field and confirm CI passes.
 
 ## Project structure
 
 ```text
 zephyr-sensor-node/
+├── .github/
+│   └── workflows/
+│       └── ci.yaml
 ├── app/
 │   ├── CMakeLists.txt
 │   ├── prj.conf
@@ -143,13 +189,15 @@ zephyr-sensor-node/
 │   │   ├── app_types.h
 │   │   ├── command_module.h
 │   │   ├── sensor_logic.h
-│   │   └── sensor_module.h
+│   │   ├── sensor_module.h
+│   │   └── watchdog_module.h
 │   └── src/
 │       ├── app_state.c
 │       ├── command_module.c
 │       ├── main.c
 │       ├── sensor_logic.c
-│       └── sensor_module.c
+│       ├── sensor_module.c
+│       └── watchdog_module.c
 ├── tests/
 │   ├── app_state/
 │   │   ├── CMakeLists.txt
@@ -163,31 +211,30 @@ zephyr-sensor-node/
 │       ├── testcase.yaml
 │       └── src/
 │           └── main.c
-├── west.yml
-├── .github/
-│   └── workflows/
-│       └── ci.yaml
 ├── .gitignore
 ├── LICENSE
-└── README.md
+├── README.md
+└── west.yml
 ```
 
 ## What this demonstrates
 
 - Zephyr application structure with separated modules and shared type definitions.
 - Kernel objects in a working pipeline: timers, delayable work, message queues, semaphores, and mutexes.
+- Task watchdog supervision of multiple threads, with expiry handled outside the callback context.
 - Thread-safe shared state accessed through copy-out snapshots.
 - Producer/consumer design with explicit overflow handling and drop counting.
 - Runtime diagnostics through the Zephyr shell, with a clear split between current status and cumulative statistics.
-- Fault injection for exercising error-handling paths without hardware.
+- Fault injection for exercising error-handling and recovery paths without hardware.
 - Separation of pure logic from kernel code so it can be unit tested with ztest and Twister.
+- Automated build and test through GitHub Actions against a pinned Zephyr revision.
 - Simulation-first embedded development with `native_sim`.
 
 ## Future work
 
 - Add a drift fault type.
-- Add task watchdog supervision of the producer and consumer paths, reported through `app status`.
-- Add a real hardware target.
+- Add a multi-threaded stress test for the shared state mutex.
+- Add a real hardware target and a hardware watchdog fallback.
 
 ## License
 
