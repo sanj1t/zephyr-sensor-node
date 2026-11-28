@@ -1,5 +1,10 @@
 #include "sensor_logic.h"
 
+bool sensor_logic_should_produce(fault_type_t type)
+{
+    return type != FAULT_STALL;
+}
+
 int32_t sensor_logic_generate(fault_type_t type, uint32_t seq, int32_t *normal_value)
 {
     switch (type) {
@@ -7,6 +12,7 @@ int32_t sensor_logic_generate(fault_type_t type, uint32_t seq, int32_t *normal_v
         return SENSOR_FAULT_RANGE_VALUE;
 
     case FAULT_STUCK:
+    case FAULT_STALL:
         return *normal_value;
 
     case FAULT_NOISY:

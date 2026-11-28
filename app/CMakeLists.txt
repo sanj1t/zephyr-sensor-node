@@ -12,5 +12,6 @@ target_sources(app PRIVATE
     src/app_state.c
     src/sensor_module.c
     src/sensor_logic.c
+    src/watchdog_module.c
     src/command_module.c
 )

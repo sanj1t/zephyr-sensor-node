@@ -9,6 +9,7 @@ typedef enum {
     FAULT_RANGE,
     FAULT_STUCK,
     FAULT_NOISY,
+    FAULT_STALL,
 } fault_type_t;
 
 typedef struct {
@@ -30,6 +31,9 @@ typedef struct {
     fault_type_t fault_type;
     uint32_t fault_start_time_ms;
     uint32_t fault_duration_ms;
+
+    bool watchdog_tripped;
+    uint32_t watchdog_expiry_count;
 
     int64_t last_sensor_seen_ms;
     int64_t last_processing_seen_ms;

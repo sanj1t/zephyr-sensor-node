@@ -21,6 +21,8 @@ ZTEST(app_state, test_init_zeroes_state)
     zassert_false(s.fault_mode_enabled, NULL);
     zassert_false(s.fault_active, NULL);
     zassert_equal(s.fault_type, FAULT_NONE, NULL);
+    zassert_false(s.watchdog_tripped, NULL);
+    zassert_equal(s.watchdog_expiry_count, 0, NULL);
 }
 
 ZTEST(app_state, test_counters_increment)
@@ -97,6 +99,37 @@ ZTEST(app_state, test_clear_faults_keeps_counters)
 
     zassert_equal(app_state_get_copy().samples_produced, 1,
                   "clearing faults must not reset counters");
+}
+
+ZTEST(app_state, test_watchdog_expiry_is_recorded)
+{
+    app_state_record_watchdog_expiry();
+    app_state_record_watchdog_expiry();
+
+    system_state_t s = app_state_get_copy();
+
+    zassert_true(s.watchdog_tripped, NULL);
+    zassert_equal(s.watchdog_expiry_count, 2, NULL);
+}
+
+ZTEST(app_state, test_clearing_watchdog_flag_keeps_expiry_count)
+{
+    app_state_record_watchdog_expiry();
+    app_state_clear_watchdog_tripped();
+
+    system_state_t s = app_state_get_copy();
+
+    zassert_false(s.watchdog_tripped, NULL);
+    zassert_equal(s.watchdog_expiry_count, 1,
+                  "recovery must not erase the expiry history");
+}
+
+ZTEST(app_state, test_clear_faults_does_not_touch_watchdog)
+{
+    app_state_record_watchdog_expiry();
+    app_state_clear_faults();
+
+    zassert_true(app_state_get_copy().watchdog_tripped, NULL);
 }
 
 ZTEST(app_state, test_timestamps_are_stored)

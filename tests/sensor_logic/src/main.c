@@ -46,4 +46,21 @@ ZTEST(sensor_logic, test_noisy_fault_varies_with_sequence)
     zassert_equal(normal, 25, "noisy fault must not advance the normal value");
 }
 
+ZTEST(sensor_logic, test_stall_does_not_advance_normal_value)
+{
+    int32_t normal = 25;
+
+    zassert_equal(sensor_logic_generate(FAULT_STALL, 0, &normal), 25, NULL);
+    zassert_equal(normal, 25, "stall must not advance the normal value");
+}
+
+ZTEST(sensor_logic, test_should_produce_only_false_for_stall)
+{
+    zassert_true(sensor_logic_should_produce(FAULT_NONE), NULL);
+    zassert_true(sensor_logic_should_produce(FAULT_RANGE), NULL);
+    zassert_true(sensor_logic_should_produce(FAULT_STUCK), NULL);
+    zassert_true(sensor_logic_should_produce(FAULT_NOISY), NULL);
+    zassert_false(sensor_logic_should_produce(FAULT_STALL), NULL);
+}
+
 ZTEST_SUITE(sensor_logic, NULL, NULL, NULL, NULL, NULL);

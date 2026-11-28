@@ -1,3 +1,4 @@
+#include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include "app_state.h"
@@ -96,6 +97,21 @@ void app_state_clear_faults(void)
     app_state.fault_active = false;
     app_state.fault_type = FAULT_NONE;
     app_state.fault_start_time_ms = 0;
+    k_mutex_unlock(&state_lock);
+}
+
+void app_state_record_watchdog_expiry(void)
+{
+    k_mutex_lock(&state_lock, K_FOREVER);
+    app_state.watchdog_tripped = true;
+    app_state.watchdog_expiry_count++;
+    k_mutex_unlock(&state_lock);
+}
+
+void app_state_clear_watchdog_tripped(void)
+{
+    k_mutex_lock(&state_lock, K_FOREVER);
+    app_state.watchdog_tripped = false;
     k_mutex_unlock(&state_lock);
 }
 

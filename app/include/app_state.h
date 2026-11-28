@@ -17,6 +17,9 @@ void app_state_set_fault_mode(bool enabled, fault_type_t type);
 void app_state_set_fault_active(bool active);
 void app_state_clear_faults(void);
 
+void app_state_record_watchdog_expiry(void);
+void app_state_clear_watchdog_tripped(void);
+
 void app_state_update_sensor_seen(int64_t now_ms);
 void app_state_update_processing_seen(int64_t now_ms);
 void app_state_update_command_seen(int64_t now_ms);
