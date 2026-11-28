@@ -116,6 +116,8 @@ screen /dev/pts/1
 
 Press Enter to get the shell prompt, then run `help` or any `app` command. To exit `screen`, press `Ctrl+A`, then `k`, then `y`.
 
+CI builds against the Zephyr revision pinned in `west.yml`. To update it, change the `revision` field and confirm CI passes.
+
 ## Testing
 
 Unit tests live in `tests/` and cover the sensor value generation logic: the normal 20–30 cycle and wrap-around, plus the range, stuck, and noisy fault behaviors.
