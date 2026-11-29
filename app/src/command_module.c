@@ -19,6 +19,8 @@ static const char *fault_type_name(fault_type_t type)
         return "noisy";
     case FAULT_STALL:
         return "stall";
+    case FAULT_DRIFT:
+        return "drift";
     case FAULT_NONE:
     default:
         return "none";
@@ -113,6 +115,13 @@ static int cmd_fault_stall(const struct shell *sh, size_t argc, char **argv)
     return enable_fault(sh, FAULT_STALL);
 }
 
+static int cmd_fault_drift(const struct shell *sh, size_t argc, char **argv)
+{
+    ARG_UNUSED(argc);
+    ARG_UNUSED(argv);
+    return enable_fault(sh, FAULT_DRIFT);
+}
+
 static int cmd_fault_off(const struct shell *sh, size_t argc, char **argv)
 {
     ARG_UNUSED(argc);
@@ -132,6 +141,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(app_cmds,
     SHELL_CMD(fault_stuck, NULL, "Enable stuck fault", cmd_fault_stuck),
     SHELL_CMD(fault_noisy, NULL, "Enable noisy fault", cmd_fault_noisy),
     SHELL_CMD(fault_stall, NULL, "Stall the producer to trip the watchdog", cmd_fault_stall),
+    SHELL_CMD(fault_drift, NULL, "Enable drift fault (value ramps over time)", cmd_fault_drift),
     SHELL_CMD(fault_off, NULL, "Disable fault mode", cmd_fault_off),
     SHELL_SUBCMD_SET_END
 );

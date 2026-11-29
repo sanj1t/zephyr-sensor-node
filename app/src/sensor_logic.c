@@ -5,7 +5,8 @@ bool sensor_logic_should_produce(fault_type_t type)
     return type != FAULT_STALL;
 }
 
-int32_t sensor_logic_generate(fault_type_t type, uint32_t seq, int32_t *normal_value)
+int32_t sensor_logic_generate(fault_type_t type, uint32_t seq,
+                              uint32_t fault_age, int32_t *normal_value)
 {
     switch (type) {
     case FAULT_RANGE:
@@ -17,6 +18,9 @@ int32_t sensor_logic_generate(fault_type_t type, uint32_t seq, int32_t *normal_v
 
     case FAULT_NOISY:
         return *normal_value + (int32_t)(seq % 5);
+
+    case FAULT_DRIFT:
+        return *normal_value + (int32_t)(fault_age * SENSOR_DRIFT_STEP);
 
     case FAULT_NONE:
     default:

@@ -21,7 +21,14 @@ static int32_t normal_value = SENSOR_NORMAL_MIN;
 
 static void produce_sample(const system_state_t *state)
 {
-    int32_t value = sensor_logic_generate(state->fault_type, sample_seq, &normal_value);
+    uint32_t fault_age = 0;
+
+    if (state->fault_mode_enabled) {
+        fault_age = (k_uptime_get_32() - state->fault_start_time_ms) / SENSOR_PERIOD_MS;
+    }
+
+    int32_t value = sensor_logic_generate(state->fault_type, sample_seq,
+                                          fault_age, &normal_value);
 
     sensor_sample_t sample = {
         .value = value,

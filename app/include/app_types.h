@@ -10,6 +10,7 @@ typedef enum {
     FAULT_STUCK,
     FAULT_NOISY,
     FAULT_STALL,
+    FAULT_DRIFT,
 } fault_type_t;
 
 typedef struct {
