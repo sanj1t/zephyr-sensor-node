@@ -93,6 +93,56 @@ app stats            # watchdog_expiries: 1
 
 `native_sim` uses simulated time, so this demonstrates the logic and the API usage, not the timing of a real watchdog peripheral.
 
+## Example session
+
+Drift fault, then a stall that trips the task watchdog, then recovery.
+
+```text
+sensor-node:~$ app fault_drift
+Fault mode enabled: drift
+[00:00:25.250,000] <wrn> sensor_module: Fault sample seq=24 type=5 value=22 duration=570 ms
+[00:00:26.260,000] <wrn> sensor_module: Fault sample seq=25 type=5 value=23 duration=1580 ms
+[00:00:27.270,000] <wrn> sensor_module: Fault sample seq=26 type=5 value=24 duration=2590 ms
+[00:00:28.280,000] <wrn> sensor_module: Fault sample seq=27 type=5 value=25 duration=3600 ms
+[00:00:29.290,000] <wrn> sensor_module: Fault sample seq=28 type=5 value=26 duration=4610 ms
+[00:00:30.300,000] <wrn> sensor_module: Fault sample seq=29 type=5 value=27 duration=5620 ms
+[00:00:31.310,000] <wrn> sensor_module: Fault sample seq=30 type=5 value=28 duration=6630 ms
+[00:00:32.320,000] <wrn> sensor_module: Fault sample seq=31 type=5 value=29 duration=7640 ms
+[00:00:33.330,000] <wrn> sensor_module: Fault sample seq=32 type=5 value=30 duration=8650 ms
+[00:00:34.340,000] <wrn> sensor_module: Fault sample seq=33 type=5 value=31 duration=9660 ms
+
+sensor-node:~$ app status
+STATUS
+  latest_value: 31
+  fault_mode: enabled
+  fault_type: drift
+  fault_active: yes
+  watchdog: ok
+
+sensor-node:~$ app fault_stall
+Fault mode enabled: stall
+[00:00:46.460,000] <wrn> sensor_module: Producer stalled by fault injection, not sampling
+[00:00:48.450,000] <err> watchdog_module: Task watchdog expired: producer (channel 0)
+
+sensor-node:~$ app status
+STATUS
+  latest_value: 28
+  fault_type: stall
+  watchdog: TRIPPED
+
+sensor-node:~$ app fault_off
+Fault mode disabled
+[00:01:01.610,000] <inf> sensor_module: Producer recovered, watchdog flag cleared
+[00:01:01.610,000] <inf> sensor_module: Produced sample seq=45 value=29 fault=0
+
+sensor-node:~$ app stats
+STATS
+  samples_produced: 52
+  samples_processed: 52
+  queue_drops: 0
+  watchdog_expiries: 14
+```
+
 ## Shell commands
 
 | Command | Description |
