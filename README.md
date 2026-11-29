@@ -56,7 +56,7 @@ The watchdog expiry callback only submits a work item. The work handler records 
 - Producer/consumer pipeline using `k_msgq` and a semaphore.
 - Shared application state protected by a mutex.
 - Task watchdog supervision of the producer and consumer, with expiry recording and automatic recovery detection.
-- Four injectable fault types: `range`, `stuck`, `noisy`, and `stall`.
+- Five injectable fault types: `range`, `stuck`, `noisy`, `stall`, and `drift`.
 - Fault duration tracking and warning-level logging while a fault is active.
 - Queue drop counting.
 - Zephyr shell command interface under a single `app` root command.
@@ -73,6 +73,7 @@ The watchdog expiry callback only submits a work item. The work handler records 
 | Stuck | `app fault_stuck` | Value stops changing |
 | Noisy | `app fault_noisy` | Value varies with the sample sequence number |
 | Stall | `app fault_stall` | Producer stops sampling and stops feeding its watchdog channel, so the task watchdog expires |
+| Drift | `app fault_drift` | Value ramps steadily away from its held base value, eventually leaving the normal range |
 
 ## Task watchdog
 
@@ -102,6 +103,7 @@ app stats            # watchdog_expiries: 1
 | `app fault_stuck` | Enable the stuck fault |
 | `app fault_noisy` | Enable the noisy fault |
 | `app fault_stall` | Stall the producer to trip the task watchdog |
+| `app fault_drift` | Enable the drift fault |
 | `app fault_off` | Clear all faults and resume normal operation |
 
 Example:
@@ -156,7 +158,7 @@ Unit tests live in `tests/` and run with Twister:
 
 | Suite | Covers |
 |---|---|
-| `app.sensor_logic` | Normal 20–30 cycle and wrap-around, range, stuck, noisy, and stall behavior, and the produce/skip decision |
+| `app.sensor_logic` | Normal 20–30 cycle and wrap-around, range, stuck, noisy, stall, and drift behavior, and the produce/skip decision |
 | `app.app_state` | Initialization, counters, fault mode set and clear, watchdog expiry recording and recovery, timestamps, and snapshot copy semantics |
 
 ```bash
@@ -232,7 +234,6 @@ zephyr-sensor-node/
 
 ## Future work
 
-- Add a drift fault type.
 - Add a multi-threaded stress test for the shared state mutex.
 - Add a real hardware target and a hardware watchdog fallback.
 
